@@ -32,6 +32,8 @@
 #include <thread>
 
 #include <coreinit/thread.h>
+#include <coreinit/title.h>
+#include <sysapp/title.h>
 #include <whb/proc.h>
 #include <wups.h>
 #include <wups/config/WUPSConfigCategory.h>
@@ -43,10 +45,10 @@
 #error "Wii U must be built in classic mode"
 #endif
 #define VERSION "v0.4.5"
-#define VERSION_FULL VERSION VERSION_EXTRA
+#define VERSION_FULL VERSION "-menuonly" VERSION_EXTRA
 
 WUPS_PLUGIN_NAME ("ftpiiu");
-WUPS_PLUGIN_DESCRIPTION ("FTP Server based on ftpd");
+WUPS_PLUGIN_DESCRIPTION ("FTP Server (Wii U Menu Only Mode)");
 WUPS_PLUGIN_VERSION (VERSION_FULL);
 WUPS_PLUGIN_AUTHOR ("mtheall, Maschell");
 WUPS_PLUGIN_LICENSE ("GPL3");
@@ -56,9 +58,11 @@ WUPS_USE_STORAGE ("ftpiiu"); // Unique id for the storage api
 
 #define DEFAULT_FTPIIU_ENABLED_VALUE true
 #define DEFAULT_SYSTEM_FILES_ALLOWED_VALUE false
+#define DEFAULT_ONLY_IN_WIIU_MENU_VALUE true
 
 #define FTPIIU_ENABLED_STRING "enabled"
 #define SYSTEM_FILES_ALLOWED_STRING "systemFilesAllowed"
+#define ONLY_IN_WIIU_MENU_STRING "onlyInWiiUMenu"
 
 bool platform::networkVisible ()
 {
@@ -98,6 +102,18 @@ UniqueFtpServer server             = nullptr;
 static bool sSystemFilesAllowed    = DEFAULT_SYSTEM_FILES_ALLOWED_VALUE;
 static bool sMochaPathsWereMounted = false;
 static bool sFTPServerEnabled      = DEFAULT_FTPIIU_ENABLED_VALUE;
+static bool sOnlyInWiiUMenu        = DEFAULT_ONLY_IN_WIIU_MENU_VALUE;
+static bool sMochaInitialized      = false;
+
+static bool is_wiiu_menu ()
+{
+	return OSGetTitleID () == _SYSGetSystemApplicationTitleId (SYSTEM_APP_ID_WII_U_MENU);
+}
+
+static bool should_run_server ()
+{
+	return sFTPServerEnabled && (!sOnlyInWiiUMenu || is_wiiu_menu ());
+}
 
 void start_server ()
 {
@@ -109,6 +125,7 @@ void start_server ()
 	MochaUtilsStatus res;
 	if ((res = Mocha_InitLibrary ()) == MOCHA_RESULT_SUCCESS)
 	{
+		sMochaInitialized = true;
 		std::vector<std::string> virtualDirsInRoot;
 		if (sSystemFilesAllowed)
 		{
@@ -213,17 +230,24 @@ void stop_server ()
 	}
 
 	IOAbstraction::clear ();
+	if (sMochaInitialized)
+	{
+		Mocha_DeInitLibrary ();
+		sMochaInitialized = false;
+	}
 }
 
 static void gFTPServerRunningChanged (ConfigItemBoolean *item, bool newValue)
 {
 	sFTPServerEnabled = newValue;
-	if (!sFTPServerEnabled)
+	if (!should_run_server ())
 	{
 		stop_server ();
 	}
 	else
 	{
+		nn::ac::Initialize ();
+		nn::ac::ConnectAsync ();
 		start_server ();
 	}
 	// If the value has changed, we store it in the storage.
@@ -231,6 +255,28 @@ static void gFTPServerRunningChanged (ConfigItemBoolean *item, bool newValue)
 	if (res != WUPS_STORAGE_ERROR_SUCCESS)
 	{
 		DEBUG_FUNCTION_LINE_ERR ("Failed to store gFTPServerEnabled: %s (%d)\n",
+		    WUPSStorageAPI::GetStatusStr (res).data (),
+		    res);
+	}
+}
+
+static void gOnlyInWiiUMenuChanged (ConfigItemBoolean *item, bool newValue)
+{
+	sOnlyInWiiUMenu = newValue;
+	if (!should_run_server ())
+	{
+		stop_server ();
+	}
+	else
+	{
+		nn::ac::Initialize ();
+		nn::ac::ConnectAsync ();
+		start_server ();
+	}
+	auto res = WUPSStorageAPI::Store (ONLY_IN_WIIU_MENU_STRING, sOnlyInWiiUMenu);
+	if (res != WUPS_STORAGE_ERROR_SUCCESS)
+	{
+		DEBUG_FUNCTION_LINE_ERR ("Failed to store sOnlyInWiiUMenu: %s (%d)\n",
 		    WUPSStorageAPI::GetStatusStr (res).data (),
 		    res);
 	}
@@ -278,13 +324,25 @@ WUPSConfigAPICallbackStatus ConfigMenuOpenedCallback (WUPSConfigCategoryHandle r
 		    sSystemFilesAllowed,
 		    &gSystemFilesAllowedChanged));
 
+		root.add (WUPSConfigItemBoolean::Create (ONLY_IN_WIIU_MENU_STRING,
+		    "Only active in Wii U Menu",
+		    DEFAULT_ONLY_IN_WIIU_MENU_VALUE,
+		    sOnlyInWiiUMenu,
+		    &gOnlyInWiiUMenuChanged));
+
 		root.add (WUPSConfigItemStub::Create ("==="));
 
-		char ipSettings[50];
-		if (hostIpAddress != 0)
+		char ipSettings[64];
+		if (!should_run_server () && sFTPServerEnabled && sOnlyInWiiUMenu)
 		{
 			snprintf (ipSettings,
-			    50,
+			    sizeof (ipSettings),
+			    "FTP paused (only active in Wii U Menu)");
+		}
+		else if (hostIpAddress != 0)
+		{
+			snprintf (ipSettings,
+			    sizeof (ipSettings),
 			    "IP of your console is %u.%u.%u.%u  Port %i",
 			    (hostIpAddress >> 24) & 0xFF,
 			    (hostIpAddress >> 16) & 0xFF,
@@ -344,6 +402,15 @@ INITIALIZE_PLUGIN ()
 		    WUPSStorageAPI_GetStatusStr (err),
 		    err);
 	}
+	if ((err = WUPSStorageAPI::GetOrStoreDefault (ONLY_IN_WIIU_MENU_STRING,
+	         sOnlyInWiiUMenu,
+	         DEFAULT_ONLY_IN_WIIU_MENU_VALUE)) != WUPS_STORAGE_ERROR_SUCCESS)
+	{
+		DEBUG_FUNCTION_LINE_ERR ("Failed to get or create item \"%s\": %s (%d)\n",
+		    ONLY_IN_WIIU_MENU_STRING,
+		    WUPSStorageAPI_GetStatusStr (err),
+		    err);
+	}
 
 	if ((err = WUPSStorageAPI::SaveStorage ()) != WUPS_STORAGE_ERROR_SUCCESS)
 	{
@@ -354,10 +421,10 @@ INITIALIZE_PLUGIN ()
 
 void wiiu_init ()
 {
-	nn::ac::Initialize ();
-	nn::ac::ConnectAsync ();
-	if (sFTPServerEnabled)
+	if (should_run_server ())
 	{
+		nn::ac::Initialize ();
+		nn::ac::ConnectAsync ();
 		start_server ();
 	}
 }
@@ -365,15 +432,15 @@ void wiiu_init ()
 ON_APPLICATION_START ()
 {
 	initLogging ();
-	nn::ac::Initialize ();
-	nn::ac::ConnectAsync ();
-
 	wiiu_init ();
 }
 
 ON_APPLICATION_ENDS ()
 {
-	stop_server ();
+	if (server != nullptr || sMochaInitialized)
+	{
+		stop_server ();
+	}
 	deinitLogging ();
 }
 

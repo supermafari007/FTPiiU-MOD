@@ -1,52 +1,66 @@
-[![CI-Release](https://github.com/wiiu-env/ftpiiu_plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/wiiu-env/ftpiiu_plugin/actions/workflows/ci.yml)
+# FTPiiU MOD (Wii U Menu Only Mode)
 
-# ftpiiu - A ftp server plugin for the Wii U based on ftpd
+**FTPiiU MOD** es una variante modificada de [wiiu-env/ftpiiu_plugin](https://github.com/wiiu-env/ftpiiu_plugin) para el entorno **Aroma** de Wii U, pensada para coexistir sin conflictos con **3Dii U** (ports de 3DS) y con otros juegos o programas exigentes o sensibles a recursos del sistema (hilos en CPU2, sockets de red, `nn::ac` y montajes de Mocha/FSA).
 
-## Installation
-(`[ENVIRONMENT]` is a placeholder for the actual environment name.)
+> **English summary:** **FTPiiU MOD** is a modified variant of [wiiu-env/ftpiiu_plugin](https://github.com/wiiu-env/ftpiiu_plugin) for Wii U **Aroma**, designed to avoid conflicts with **3Dii U** and other resource-heavy or system-sensitive games/homebrew by automatically running the FTP server **only while in the Wii U Menu** and pausing/releasing it whenever another title is launched.
 
-1. Copy the file `ftpiiu.wps` into `sd:/wiiu/environments/[ENVIRONMENT]/plugins`.
-2. Requires the [WiiUPluginLoaderBackend](https://github.com/wiiu-env/WiiUPluginLoaderBackend) in `sd:/wiiu/environments/[ENVIRONMENT]/modules`.
+---
 
-## Usage information and settings
+## ¿Qué cambia en esta variante? / What's different?
 
-- By default, the FTPiiU server is running as long the plugin loaded (file is in the plugin directory of your environment).
-- Access to the system files is **disabled by default**, you can enable it in the config menu.
-- To connect to the server you can use empty credentials
-- The SD card can be accessed via `/fs/vol/external01/`
+* **Activo solo en el Menú de Wii U por defecto (`Only active in Wii U Menu = true`):**
+  * **En el Menú de Wii U:** el servidor FTP funciona con normalidad en el puerto `21`.
+  * **Al iniciar cualquier juego, homebrew o port 3DS (como 3Dii U):** al salir del Menú de Wii U, el servidor FTP se detiene limpiamente, libera su hilo en CPU2, desmonta las rutas de Mocha y ejecuta `Mocha_DeInitLibrary()`. Mientras estés fuera del Menú de Wii U, el plugin no inicializa `nn::ac`, Mocha ni sockets.
+  * **Al regresar al Menú de Wii U:** el servidor FTP vuelve a estar disponible automáticamente.
+* **Configurable en cualquier momento** desde el menú de plugins de Aroma (`L` + `Cruceta Abajo` + `SELECT` → `ftpiiu`):
+  * **Enable ftpd** *(default: `true`)* — Activa o desactiva el servidor FTP.
+  * **Allow access to system files** *(default: `false`)* — Permite acceso a archivos del sistema además de la SD (`/fs/vol/external01/`), `content` y `save`.
+  * **Only active in Wii U Menu** *(default: `true`)* — Mantiene FTPiiU activo únicamente en el Menú de Wii U (puedes desactivarlo si alguna vez necesitas FTP dentro de un juego o app).
+* Si abres el menú de configuración estando dentro de un juego con el modo activado, se mostrará el estado: `FTP paused (only active in Wii U Menu)`.
 
-Via the plugin config menu (press L, DPAD Down and Minus on the gamepad) you can configure the plugin. The available options are the following:
-- **Settings**:
-  - Enable FTPiiU:
-    - Starts/Stops the ftp server which is running in the background. Changes take effect when so close the config menu. (Default is true).
-  - Allow access to system files:
-    - Allows you to access all system files. If this option is disabled, you can only access `/fs/vol/content`, `/fs/vol/save` and `/fs/vol/external01` (SD card). Changes take effect when so close the config menu, but the server may restart. (Default is false).
-- Additionally, the config menu will display the IP of your console and the port the server is running at.
+---
 
-See the [ftpd repository](https://github.com/mtheall/ftpd?tab=readme-ov-file#supported-commands) for a list of all supported commands.
+## Instalación / Installation
 
-### Logging
-Logs will only appear in the system log (OSReport).
+1. Descarga `ftpiiu.wps` desde la sección **Releases**.
+2. Cópialo en tu tarjeta SD en:
+   ```text
+   sd:/wiiu/environments/aroma/plugins/ftpiiu.wps
+   ```
+   *(Reemplaza el `ftpiiu.wps` original si ya lo tenías instalado.)*
+3. Requiere [WiiUPluginLoaderBackend](https://github.com/wiiu-env/WiiUPluginLoaderBackend) (`v0.4.0+` / WUPS `0.9.1`) en `sd:/wiiu/environments/aroma/modules/`.
+4. Reinicia la Wii U en Aroma. Puedes conectarte por FTP al puerto `21` sin usuario ni contraseña (credenciales vacías) mientras estés en el Menú de Wii U.
 
-## Building using the Dockerfile
+---
 
-It's possible to use a docker image for building. This way you don't need anything installed on your host system.
+## Compilación / Building
 
+Requiere `devkitPPC`, `wut`, `wups` y `libmocha` (o el `Dockerfile` incluido):
+
+```bash
+git clone --recursive https://github.com/supermafari007/FTPiiU-MOD.git
+cd FTPiiU-MOD
+make
 ```
-# Build docker image (only needed once)
+
+O con Docker:
+
+```bash
 docker build . -t ftpiiuplugin-builder
-
-# make 
-docker run -it --rm -v ${PWD}:/project ftpiiuplugin-builder make
-
-# make clean
-docker run -it --rm -v ${PWD}:/project ftpiiuplugin-builder make clean
+docker run -it --rm -v "${PWD}:/project" ftpiiuplugin-builder make
 ```
 
-## Format the code via docker
+---
 
-`docker run --rm -v ${PWD}:/src ghcr.io/wiiu-env/clang-format:13.0.0-2 -r ./source ./include -i`
+## Créditos / Credits
 
-## Credits
+Este proyecto es una modificación basada en el trabajo original de:
 
-This plugin is based on [ftpd](https://github.com/mtheall/ftpd) by mtheall
+* **[mtheall (Michael Theall)](https://github.com/mtheall/ftpd)** — Autor original de **ftpd**, el servidor FTP sobre el cual se construye este plugin.
+* **[Maschell](https://github.com/Maschell)** y los colaboradores de **[wiiu-env/ftpiiu_plugin](https://github.com/wiiu-env/ftpiiu_plugin)** — Autores del port y plugin **ftpiiu** para Wii U / Aroma, así como de **WUPS**, **WUT** y **libmocha**.
+
+---
+
+## Licencia / License
+
+Este proyecto se distribuye bajo la **GNU General Public License v3.0 (GPLv3)**, respetando y manteniendo la misma licencia del proyecto original (`ftpd` / `wiiu-env/ftpiiu_plugin`). Consulta el archivo [LICENSE](LICENSE) para más detalles.
